@@ -7,6 +7,7 @@ from app.models.request import Request
 from app.models.task import Task
 from app.services.audit import write_audit
 from app.services.events import add_domain_event, publish_pending_events
+from app.models.user import User
 
 
 def list_equipment_for_user(db: Session, current_user):

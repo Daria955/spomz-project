@@ -7,6 +7,7 @@ from app.core.config import settings
 from app.core.roles import ROLE_ADMIN, ROLE_MASTER, ROLE_WORKER
 from app.db.session import get_db
 from app.models.user import User
+from fastapi import Request
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{settings.API_V1_PREFIX}/auth/login")
 
@@ -42,3 +43,38 @@ def require_roles(*allowed_roles: str):
 get_current_admin = require_roles(ROLE_ADMIN)
 get_current_master = require_roles(ROLE_MASTER)
 get_current_worker = require_roles(ROLE_WORKER)
+
+
+def is_local_request(request: Request) -> bool:
+    client_host = request.client.host if request.client else ""
+
+    return client_host in {
+        "127.0.0.1",
+        "localhost",
+        "::1",
+    }
+
+
+def require_local_admin_write(
+    request: Request,
+    current_user: User = Depends(get_current_admin),
+) -> User:
+    """
+    Защита для опасных админских действий:
+    удалить пользователя, создать пользователя, добавить оборудование,
+    назначить задачу и т.п.
+
+    Смысл:
+    - смотреть данные можно по сети;
+    - работать мобилке по IP можно;
+    - Swagger работает;
+    - но критичные изменения разрешены только с машины, где запущен backend.
+    """
+
+    if not is_local_request(request):
+        raise HTTPException(
+            status_code=403,
+            detail="но но но мистер фиш",
+        )
+
+    return current_user

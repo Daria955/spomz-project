@@ -5,6 +5,8 @@ from app.core.security import hash_access_code
 from app.models.role import Role
 from app.models.user import User
 from app.services.audit import write_audit
+from app.models.task import Task
+from app.models.request import Request
 
 
 def create_user(db: Session, actor_user_id: int, payload):
@@ -53,8 +55,45 @@ def delete_user(db: Session, actor_user_id: int, user_id: int):
     if user.role.name == "admin":
         raise HTTPException(status_code=400, detail="Администратора нельзя удалить через список сотрудников")
 
+    if user.role.name == "master":
+        active_task = db.scalar(
+            select(Task).where(
+                Task.master_id == user.id,
+                Task.status.in_(["Назначена", "В работе"]),
+            )
+        )
+
+        if active_task:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя удалить мастера, у которого есть активные задачи",
+            )
+
+    if user.role.name == "worker":
+        active_request = db.scalar(
+            select(Request).where(
+                Request.user_id == user.id,
+                Request.status.in_(["Создана", "Назначена", "В работе"]),
+            )
+        )
+
+        if active_request:
+            raise HTTPException(
+                status_code=400,
+                detail="Нельзя удалить рабочего, у которого есть активные заявки",
+            )
+
     user.is_active = False
-    write_audit(db, actor_user_id, "user.delete", "user", user.id, f"Удалён пользователь {user.email}")
+
+    write_audit(
+        db,
+        actor_user_id,
+        "user.delete",
+        "user",
+        user.id,
+        f"Удалён пользователь {user.email}",
+    )
+
     db.commit()
 
     return {"detail": "Пользователь удалён"}
