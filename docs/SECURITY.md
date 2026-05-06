@@ -30,8 +30,3 @@
 - header `X-CSRF-Token`,
 - double-submit validation.
 
-## Что ещё можно усилить
-- WAF / reverse proxy rate limiting
-- антивирусная проверка файлов
-- отдельная сессионная модель устройств
-- выключение `/docs` и `/openapi.json` на production
