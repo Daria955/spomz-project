@@ -10,13 +10,31 @@ from app.services.events import add_domain_event, publish_pending_events
 
 def assign_task(db: Session, current_user, payload):
     request = db.scalar(select(Request).where(Request.id == payload.request_id))
+
     if not request:
         raise HTTPException(status_code=404, detail="Заявка не найдена")
+
     if request.status != "Создана":
         raise HTTPException(status_code=400, detail="Можно назначить только новую заявку")
-    master = db.scalar(select(User).where(User.id == payload.master_id))
+
+    if request.equipment and request.equipment.status != "Активно":
+        raise HTTPException(
+            status_code=400,
+            detail="Нельзя назначить задачу по неактивному оборудованию",
+        )
+
+    master = db.scalar(
+        select(User).where(
+            User.id == payload.master_id,
+            User.is_active == True,
+        )
+    )
+
     if not master or master.role.name != "master":
         raise HTTPException(status_code=400, detail="Мастер не найден")
+
+    if master.master_status == "Занят":
+        raise HTTPException(status_code=400, detail="Мастер уже занят")
 
     task = Task(
         request_id=request.id,
@@ -26,16 +44,35 @@ def assign_task(db: Session, current_user, payload):
         title="Задача на обслуживание",
         created_by_user_id=current_user.id,
     )
+
     db.add(task)
     request.status = "Назначена"
     master.master_status = "Занят"
     db.flush()
 
-    write_audit(db, current_user.id, "task.assign", "task", task.id, f"request={request.id}, master={master.id}")
-    add_domain_event(db, "task.assigned", {"task_id": task.id, "request_id": request.id, "master_id": master.id})
+    write_audit(
+        db,
+        current_user.id,
+        "task.assign",
+        "task",
+        task.id,
+        f"request={request.id}, master={master.id}",
+    )
+
+    add_domain_event(
+        db,
+        "task.assigned",
+        {
+            "task_id": task.id,
+            "request_id": request.id,
+            "master_id": master.id,
+        },
+    )
+
     db.commit()
     publish_pending_events(db)
     db.refresh(task)
+
     return task
 
 
